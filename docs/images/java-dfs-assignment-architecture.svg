@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="700" viewBox="0 0 1400 700">
+<defs>
+<style>
+text{font-family:"Noto Sans JP","Yu Gothic",Meiryo,sans-serif;fill:#172033}
+.title{font-size:34px;font-weight:700}.sub{font-size:20px;fill:#536078}.label{font-size:22px;font-weight:700}.body{font-size:18px}.small{font-size:16px;fill:#536078}
+.box{rx:18;stroke-width:2}.arrow{stroke:#42526e;stroke-width:4;fill:none;marker-end:url(#a)}.net{stroke:#0284c7;stroke-width:5;fill:none;marker-end:url(#a2)}
+</style>
+<marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 Z" fill="#42526e"/></marker>
+<marker id="a2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 Z" fill="#0284c7"/></marker>
+</defs>
+<rect width="1400" height="700" fill="#f7f9fc"/>
+<text x="50" y="62" class="title">今回のJava課題の構成</text>
+<text x="50" y="96" class="sub">NFSの考え方を、カーネルではなく自作Javaプログラムとして簡略化する</text>
+
+<rect x="40" y="125" width="800" height="500" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+<text x="70" y="166" class="label">クライアント側</text>
+<rect x="80" y="205" width="270" height="95" class="box" fill="#dbeafe" stroke="#60a5fa"/>
+<text x="215" y="245" text-anchor="middle" class="label">アプリケーション</text>
+<text x="215" y="274" text-anchor="middle" class="small">ファイルを利用する処理</text>
+
+<path d="M350 252 L415 252" class="arrow"/>
+<rect x="420" y="190" width="350" height="125" class="box" fill="#e0e7ff" stroke="#818cf8"/>
+<text x="595" y="230" text-anchor="middle" class="label">自作DFSクライアントAPI</text>
+<text x="595" y="263" text-anchor="middle" class="body">open / read / write / close</text>
+<text x="595" y="292" text-anchor="middle" class="small">サイト名・パス・アクセスモードを受け取る</text>
+
+<path d="M520 315 L365 400" class="arrow"/>
+<rect x="115" y="405" width="360" height="115" class="box" fill="#fef3c7" stroke="#fbbf24"/>
+<text x="295" y="447" text-anchor="middle" class="label">ローカルキャッシュ</text>
+<text x="295" y="479" text-anchor="middle" class="body">open時に取得、read/writeで利用</text>
+<text x="295" y="506" text-anchor="middle" class="small">close時に変更があれば書き戻す</text>
+
+<path d="M675 315 L700 400" class="arrow"/>
+<rect x="540" y="405" width="260" height="115" class="box" fill="#e0f2fe" stroke="#38bdf8"/>
+<text x="670" y="447" text-anchor="middle" class="label">Socket通信</text>
+<text x="670" y="479" text-anchor="middle" class="body">要求・データ・版番号</text>
+<text x="670" y="506" text-anchor="middle" class="small">独自プロトコル</text>
+
+<rect x="920" y="125" width="440" height="500" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+<text x="950" y="166" class="label">サーバ側</text>
+<path d="M800 462 C850 462 870 260 960 260" class="net"/>
+<text x="835" y="405" class="small">Java Socket</text>
+
+<rect x="960" y="205" width="350" height="110" class="box" fill="#e0f2fe" stroke="#38bdf8"/>
+<text x="1135" y="247" text-anchor="middle" class="label">自作DFSサーバ</text>
+<text x="1135" y="279" text-anchor="middle" class="body">要求解析・権限確認・応答</text>
+
+<path d="M1070 315 L1020 405" class="arrow"/>
+<path d="M1200 315 L1250 405" class="arrow"/>
+<rect x="940" y="410" width="205" height="110" class="box" fill="#dcfce7" stroke="#4ade80"/>
+<text x="1042" y="451" text-anchor="middle" class="label">ファイル保存</text>
+<text x="1042" y="483" text-anchor="middle" class="body">Java Files API</text>
+<text x="1042" y="508" text-anchor="middle" class="small">サーバのディスク</text>
+
+<rect x="1160" y="410" width="180" height="110" class="box" fill="#fee2e2" stroke="#fb7185"/>
+<text x="1250" y="451" text-anchor="middle" class="label">競合管理</text>
+<text x="1250" y="483" text-anchor="middle" class="body">版番号を比較</text>
+<text x="1250" y="508" text-anchor="middle" class="small">不一致なら拒否</text>
+
+<rect x="75" y="560" width="1235" height="42" rx="12" fill="#eef2ff"/>
+<text x="692" y="587" text-anchor="middle" class="body">open：内容＋版番号を取得　→　read/write：キャッシュを操作　→　close：変更＋元の版番号を送信</text>
+<text x="700" y="660" text-anchor="middle" class="small">VFSの振り分けを直接実装するのではなく、自作クライアントAPIが接続先と処理方法を選ぶ</text>
+</svg>

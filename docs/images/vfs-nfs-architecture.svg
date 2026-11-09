@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="760" viewBox="0 0 1400 760">
+<defs>
+<style>
+text{font-family:"Noto Sans JP","Yu Gothic",Meiryo,sans-serif;fill:#172033}
+.title{font-size:34px;font-weight:700}.sub{font-size:20px;fill:#536078}.label{font-size:22px;font-weight:700}.body{font-size:18px}.small{font-size:16px;fill:#536078}
+.box{rx:18;stroke-width:2}.arrow{stroke:#42526e;stroke-width:4;fill:none;marker-end:url(#a)}.remote{stroke:#7c3aed;stroke-width:5;fill:none;marker-end:url(#a2)}
+</style>
+<marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 Z" fill="#42526e"/></marker>
+<marker id="a2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L10,3 L0,6 Z" fill="#7c3aed"/></marker>
+</defs>
+<rect width="1400" height="760" fill="#f7f9fc"/>
+<text x="50" y="62" class="title">VFSとNFSの処理経路</text>
+<text x="50" y="96" class="sub">アプリケーションは同じファイル操作を使い、VFSがマウント情報から処理先を選ぶ</text>
+
+<rect x="40" y="125" width="820" height="575" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+<text x="70" y="166" class="label">クライアント計算機</text>
+<rect x="280" y="185" width="340" height="76" class="box" fill="#dbeafe" stroke="#60a5fa"/>
+<text x="450" y="220" text-anchor="middle" class="label">アプリケーション</text>
+<text x="450" y="246" text-anchor="middle" class="small">open / read / write / close</text>
+<path d="M450 261 L450 305" class="arrow"/>
+<text x="480" y="290" class="small">システムコール</text>
+
+<rect x="220" y="310" width="460" height="94" class="box" fill="#e0e7ff" stroke="#818cf8"/>
+<text x="450" y="350" text-anchor="middle" class="label">VFS（Virtual File System）</text>
+<text x="450" y="380" text-anchor="middle" class="body">パスとマウント情報を見て処理先へ振り分ける共通窓口</text>
+
+<path d="M360 404 L250 470" class="arrow"/>
+<text x="230" y="438" class="small">Local</text>
+<path d="M540 404 L660 470" class="arrow"/>
+<text x="620" y="438" class="small">Remote</text>
+
+<rect x="90" y="475" width="320" height="102" class="box" fill="#dcfce7" stroke="#4ade80"/>
+<text x="250" y="518" text-anchor="middle" class="label">ローカルFS</text>
+<text x="250" y="550" text-anchor="middle" class="body">例：ext4 / UNIX file system</text>
+<path d="M250 577 L250 625" class="arrow"/>
+<ellipse cx="250" cy="650" rx="105" ry="27" fill="#e2e8f0" stroke="#64748b" stroke-width="2"/>
+<text x="250" y="657" text-anchor="middle" class="body">ローカルディスク</text>
+
+<rect x="500" y="475" width="320" height="102" class="box" fill="#f3e8ff" stroke="#a78bfa"/>
+<text x="660" y="518" text-anchor="middle" class="label">NFSクライアント</text>
+<text x="660" y="550" text-anchor="middle" class="body">ファイル操作をNFS要求へ変換</text>
+
+<rect x="930" y="125" width="430" height="575" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+<text x="960" y="166" class="label">サーバ計算機</text>
+<rect x="990" y="250" width="310" height="90" class="box" fill="#f3e8ff" stroke="#a78bfa"/>
+<text x="1145" y="290" text-anchor="middle" class="label">NFSサーバ</text>
+<text x="1145" y="318" text-anchor="middle" class="body">要求を受け取り実行</text>
+<path d="M820 526 C880 526 895 295 990 295" class="remote"/>
+<text x="865" y="455" class="label" fill="#7c3aed">NFSプロトコル</text>
+<text x="870" y="484" class="small">ネットワーク通信</text>
+
+<path d="M1145 340 L1145 390" class="arrow"/>
+<rect x="990" y="395" width="310" height="84" class="box" fill="#e0e7ff" stroke="#818cf8"/>
+<text x="1145" y="430" text-anchor="middle" class="label">サーバ側VFS</text>
+<text x="1145" y="458" text-anchor="middle" class="body">公開されたファイルへアクセス</text>
+<path d="M1145 479 L1145 520" class="arrow"/>
+<rect x="990" y="525" width="310" height="80" class="box" fill="#dcfce7" stroke="#4ade80"/>
+<text x="1145" y="574" text-anchor="middle" class="label">サーバ側ローカルFS</text>
+<path d="M1145 605 L1145 632" class="arrow"/>
+<ellipse cx="1145" cy="655" rx="105" ry="27" fill="#e2e8f0" stroke="#64748b" stroke-width="2"/>
+<text x="1145" y="662" text-anchor="middle" class="body">サーバのディスク</text>
+
+<rect x="55" y="710" width="1290" height="34" rx="10" fill="#eef2ff"/>
+<text x="700" y="733" text-anchor="middle" class="small">例：/home/a.txt → ローカルFS　　/mnt/shared/a.txt → NFSクライアント → NFSサーバ</text>
+</svg>
