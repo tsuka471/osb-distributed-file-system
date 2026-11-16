@@ -1,0 +1,29 @@
+name: "Bug（不具合報告）"
+description: 期待どおりに動かない箇所と再現手順を報告する
+type: Bug
+body:
+  - type: textarea
+    id: actual-behavior
+    attributes:
+      label: 実際の動作
+      description: 何が起きたかを記載してください。エラーが出た場合はその内容も添えてください。
+    validations:
+      required: true
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: 期待する動作
+    validations:
+      required: true
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: 再現手順
+      description: サーバやクライアントの起動方法と、不具合が起きるまでの操作を順に記載してください。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 実行環境
+      placeholder: "例: Windows 11 / Java 21 / クライアント 2 台"

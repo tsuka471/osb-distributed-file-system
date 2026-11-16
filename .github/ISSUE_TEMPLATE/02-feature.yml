@@ -1,0 +1,24 @@
+name: "Feature（機能提案）"
+description: 新機能や既存の動作の改善を提案する
+type: Feature
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: 背景・解決したいこと
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-behavior
+    attributes:
+      label: 提案する動作
+      description: クライアントやサーバの動作がどのように変わるかを記載してください。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: 受け入れ条件
+      description: 提案どおりに動くことをどう確認できるかを記載してください。
+    validations:
+      required: true

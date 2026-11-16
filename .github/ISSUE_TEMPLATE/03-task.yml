@@ -1,0 +1,23 @@
+name: "Task（作業項目）"
+description: テスト、設計資料の更新、親 Issue の個別作業などを登録する
+type: Task
+body:
+  - type: textarea
+    id: work
+    attributes:
+      label: 作業内容
+    validations:
+      required: true
+  - type: textarea
+    id: definition-of-done
+    attributes:
+      label: 完了条件
+      description: 成果物や、作業の完了を確認する方法を記載してください。
+    validations:
+      required: true
+  - type: input
+    id: related-issue
+    attributes:
+      label: 親・関連 Issue
+      description: 該当する場合は番号や URL を記載してください。親子関係は作成後に親 Issue から設定できます。
+      placeholder: "例: #12"
