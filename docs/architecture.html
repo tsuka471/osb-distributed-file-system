@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OS-B 分散ファイルシステム構成</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f4f6f9;
+      --paper: #fff;
+      --ink: #182338;
+      --muted: #4b5870;
+      --line: #cbd4e2;
+      --client: #eff5ff;
+      --client-stroke: #a3bde7;
+      --server: #edf7f3;
+      --server-stroke: #a1c5b9;
+      --wire: #205db3;
+      --collab: #6844a3;
+      --collab-background: #f7f1ff;
+      --collab-stroke: #c9b3ec;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #121822;
+        --paper: #1b2431;
+        --ink: #eef3fd;
+        --muted: #b6c3d7;
+        --line: #46556d;
+        --client: #1b2c47;
+        --client-stroke: #5376a6;
+        --server: #193631;
+        --server-stroke: #4a8579;
+        --wire: #99c2ff;
+        --collab: #d4b9ff;
+        --collab-background: #322549;
+        --collab-stroke: #8b6aab;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--ink);
+      font: 15px/1.65 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif;
+    }
+    main { max-width: 1200px; margin: auto; padding: 32px 20px 48px; }
+    a { color: var(--wire); }
+    h1 { font-size: clamp(23px, 4vw, 33px); line-height: 1.4; margin: 0 0 8px; }
+    h2 { font-size: 18px; margin: 0 0 8px; }
+    header p, section p { margin: 0 0 10px; color: var(--muted); }
+    nav { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+    section { margin-top: 26px; }
+    figure { margin: 0; }
+    .canvas, .table-wrap {
+      overflow-x: auto;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+    .canvas svg { display: block; width: 100%; min-width: 960px; height: auto; }
+    .canvas:focus-visible { outline: 2px solid var(--wire); outline-offset: 2px; }
+    .zone { stroke-width: 1.4; }
+    .client { fill: var(--client); stroke: var(--client-stroke); }
+    .server { fill: var(--server); stroke: var(--server-stroke); }
+    .tile { fill: var(--paper); stroke: var(--line); stroke-width: 1.2; }
+    .phase2 { stroke-dasharray: 5 4; }
+    .collab { fill: var(--collab-background); stroke: var(--collab-stroke); }
+    .zone-title { fill: var(--ink); font-size: 17px; font-weight: 700; }
+    .name { fill: var(--ink); font: 600 15px ui-monospace, Consolas, monospace; }
+    .label { fill: var(--muted); font-size: 13px; }
+    .short-label { fill: var(--muted); font-size: 12px; }
+    .wire-label { fill: var(--wire); font-size: 13px; font-weight: 650; }
+    .edit-label { fill: var(--collab); font-size: 13px; font-weight: 650; }
+    .edge, .wire, .edit { fill: none; stroke-width: 1.7; }
+    .edge { stroke: var(--muted); }
+    .wire { stroke: var(--wire); }
+    .edit { stroke: var(--collab); stroke-dasharray: 6 4; }
+    .edge-tip { fill: var(--muted); }
+    .wire-tip { fill: var(--wire); }
+    .edit-tip { fill: var(--collab); }
+    figcaption { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+    .key { display: inline-block; width: 25px; margin-right: 6px; vertical-align: middle; border-top: 2px solid var(--muted); }
+    .key-wire { border-color: var(--wire); }
+    .key-edit { border-color: var(--collab); border-top-style: dashed; }
+    table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: var(--client); }
+    tr:last-child td { border-bottom: 0; }
+    .scroll-hint { display: none; font-size: 13px; }
+    @media (max-width: 1020px) { .scroll-hint { display: block; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>OS-B 分散ファイルシステム構成</h1>
+    <p>Java Socketでファイルを取得・保存し、段階的に複数クライアントと共同編集へ拡張する。</p>
+    <nav aria-label="ページ内リンク">
+      <a href="#basic">基本DFS・複数クライアント</a>
+      <a href="#collaboration">リアルタイム共同編集</a>
+      <a href="#milestones">開発段階</a>
+      <a href="architecture-design.md">設計書（Markdown）</a>
+    </nav>
+  </header>
+
+  <section id="basic">
+    <h2>Phase 1–2 基本DFSとファイルの競合制御</h2>
+    <p><code>open</code> と変更後の <code>close</code> がTCPを使い、<code>read</code> と <code>write</code> はクライアントのキャッシュで処理する。</p>
+    <p class="scroll-hint">横にスクロールして図全体を表示できます。</p>
+    <figure>
+      <div class="canvas" tabindex="0" role="region" aria-label="基本DFSの構成図">
+        <svg viewBox="0 0 1120 560" role="img" aria-labelledby="basic-title basic-desc">
+          <title id="basic-title">基本DFSのクライアントとサーバ</title>
+          <desc id="basic-desc">DfsClientがキャッシュとSocketClientを使う。TCPで受け付けた要求はFileServiceに渡る。FileManagerが既存OSのファイルにアクセスし、Phase 2ではVersionManagerを併用する。</desc>
+          <defs>
+            <marker id="basic-local-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path class="edge-tip" d="M1 0 10 5 1 10Z"/>
+            </marker>
+            <marker id="basic-wire-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path class="wire-tip" d="M1 0 10 5 1 10Z"/>
+            </marker>
+          </defs>
+
+          <rect class="zone client" x="28" y="32" width="316" height="492" rx="16"/>
+          <rect class="zone server" x="506" y="32" width="586" height="350" rx="16"/>
+          <text class="zone-title" x="50" y="66">クライアント JVM</text>
+          <text class="label" x="50" y="88">Phase 1は1台、Phase 2は複数台</text>
+          <text class="zone-title" x="528" y="66">サーバ JVM</text>
+          <text class="label" x="528" y="88">Phase 2は接続単位のワーカーで処理する案</text>
+
+          <g class="edge" marker-end="url(#basic-local-tip)">
+            <path d="M186 174V212"/>
+            <path d="M52 247H40V416H52"/>
+            <path d="M186 280V310"/>
+            <path d="M655 164H685"/>
+            <path d="M852 164H882"/>
+            <path d="M978 198V268"/>
+            <path class="phase2" d="M955 198V238H655V268"/>
+            <path d="M978 336V403"/>
+          </g>
+          <path class="wire" d="M320 416H425V164H530" marker-start="url(#basic-wire-tip)" marker-end="url(#basic-wire-tip)"/>
+          <text class="wire-label" x="442" y="255">TCP</text>
+          <text class="short-label" x="442" y="277">OPEN</text>
+          <text class="short-label" x="442" y="296">CLOSE</text>
+
+          <g>
+            <rect class="tile" x="52" y="112" width="268" height="62" rx="10"/>
+            <text class="name" x="68" y="137">Application</text>
+            <text class="label" x="68" y="158">利用アプリ・デモ</text>
+
+            <rect class="tile" x="52" y="212" width="268" height="68" rx="10"/>
+            <text class="name" x="68" y="239">DfsClient</text>
+            <text class="label" x="68" y="261">公開API、接続先・アクセスモード</text>
+
+            <rect class="tile" x="52" y="310" width="268" height="62" rx="10"/>
+            <text class="name" x="68" y="335">FileCache / RemoteFileHandle</text>
+            <text class="label" x="68" y="357">ローカルの内容とファイルの状態</text>
+
+            <rect class="tile" x="52" y="384" width="268" height="64" rx="10"/>
+            <text class="name" x="68" y="410">SocketClient</text>
+            <text class="label" x="68" y="432">接続と要求・応答の送受信</text>
+
+            <rect class="tile" x="530" y="130" width="125" height="68" rx="10"/>
+            <text class="name" x="542" y="157">DfsServer</text>
+            <text class="label" x="542" y="179">接続受付</text>
+
+            <rect class="tile" x="685" y="130" width="167" height="68" rx="10"/>
+            <text class="name" x="697" y="157">RequestHandler</text>
+            <text class="label" x="697" y="179">要求の振り分け</text>
+
+            <rect class="tile" x="882" y="130" width="182" height="68" rx="10"/>
+            <text class="name" x="894" y="157">FileService</text>
+            <text class="label" x="894" y="179">取得と書き戻しの調整</text>
+
+            <rect class="tile phase2" x="530" y="268" width="250" height="68" rx="10"/>
+            <text class="name" x="542" y="295">VersionManager</text>
+            <text class="label" x="542" y="317">Phase 2 · ファイルごとの保存版</text>
+
+            <rect class="tile" x="882" y="268" width="182" height="68" rx="10"/>
+            <text class="name" x="894" y="295">FileManager</text>
+            <text class="label" x="894" y="317">パス解決・読込・置換</text>
+
+            <rect class="tile" x="846" y="403" width="218" height="68" rx="10"/>
+            <text class="zone-title" x="858" y="430">既存OSファイルシステム</text>
+            <text class="label" x="858" y="453">サーバの保存ディレクトリ</text>
+          </g>
+          <text class="label" x="530" y="361">共通の MessageCodec で要求と応答を変換する。</text>
+        </svg>
+      </div>
+      <figcaption>
+        <span><i class="key"></i>呼び出し・内部処理</span>
+        <span><i class="key key-wire"></i>TCPで要求・応答</span>
+        <span>点線の枠と接続はPhase 2の追加</span>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section id="collaboration">
+    <h2>Phase 3 リアルタイム共同編集（設計候補）</h2>
+    <p>中央サーバがファイルごとに編集順を決め、確定した操作を送信元も含めて配信する。close時に確定本文を保存する。</p>
+    <figure>
+      <div class="canvas" tabindex="0" role="region" aria-label="リアルタイム共同編集の構成図">
+        <svg viewBox="0 0 1120 364" role="img" aria-labelledby="edit-title edit-desc">
+          <title id="edit-title">編集操作の配信と確定本文の保存</title>
+          <desc id="edit-desc">クライアントAとBが確定キャッシュを保持する。編集操作は継続TCP接続でEditSessionに送る。EditSessionが基準版を確認し、採番・配信する。close時にFileServiceが確定本文を保存する。</desc>
+          <defs>
+            <marker id="edit-wire-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path class="edit-tip" d="M1 0 10 5 1 10Z"/>
+            </marker>
+            <marker id="edit-save-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path class="edge-tip" d="M1 0 10 5 1 10Z"/>
+            </marker>
+          </defs>
+
+          <rect class="zone client" x="28" y="28" width="316" height="302" rx="16"/>
+          <rect class="zone server" x="506" y="28" width="586" height="302" rx="16"/>
+          <text class="zone-title" x="50" y="63">クライアント JVM × 2</text>
+          <text class="zone-title" x="528" y="63">サーバ JVM</text>
+          <text class="short-label" x="644" y="63">RequestHandler が編集セッションへ振り分ける</text>
+
+          <path class="edit" d="M320 133H530" marker-start="url(#edit-wire-tip)" marker-end="url(#edit-wire-tip)"/>
+          <path class="edit" d="M320 255H454V208H530" marker-start="url(#edit-wire-tip)" marker-end="url(#edit-wire-tip)"/>
+          <path class="edge" d="M808 170H862" marker-end="url(#edit-save-tip)"/>
+          <text class="edit-label" x="425" y="117" text-anchor="middle">継続TCP接続</text>
+          <text class="short-label" x="361" y="166">編集操作を送る</text>
+          <text class="short-label" x="361" y="186">確定操作を受け取る</text>
+
+          <rect class="tile" x="52" y="92" width="268" height="83" rx="10"/>
+          <text class="name" x="68" y="120">Client A</text>
+          <text class="label" x="68" y="141">CollaborationClient</text>
+          <text class="label" x="68" y="160">ローカルキャッシュと未確定操作</text>
+
+          <rect class="tile" x="52" y="214" width="268" height="83" rx="10"/>
+          <text class="name" x="68" y="242">Client B</text>
+          <text class="label" x="68" y="263">CollaborationClient</text>
+          <text class="label" x="68" y="282">ローカルキャッシュと未確定操作</text>
+
+          <rect class="tile collab" x="530" y="91" width="278" height="173" rx="10"/>
+          <text class="name" x="546" y="122">EditSession</text>
+          <text class="label" x="546" y="150">1. 基準リビジョンを確認</text>
+          <text class="label" x="546" y="173">2. 操作を順序付けて確定本文を更新</text>
+          <text class="label" x="546" y="196">3. 確定操作を各参加者へ配信</text>
+          <text class="edit-label" x="546" y="232">editRevision · 確定済み位置</text>
+
+          <rect class="tile" x="862" y="122" width="204" height="96" rx="10"/>
+          <text class="name" x="876" y="151">FileService / OS FS</text>
+          <text class="label" x="876" y="176">close時に確定本文を保存</text>
+          <text class="short-label" x="876" y="198">persistedRevision · 保存済み位置</text>
+          <text class="label" x="530" y="302">一人が閉じても、他の参加者は同じセッションで編集を続ける。</text>
+        </svg>
+      </div>
+      <figcaption>
+        <span><i class="key key-edit"></i>編集操作と確定操作の配信</span>
+        <span><i class="key"></i>ファイルへの書き戻し</span>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section id="milestones">
+    <h2>開発段階と確認する動作</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">段階</th><th scope="col">確認する動作</th></tr></thead>
+        <tbody>
+          <tr><td>Phase 1 · 基本DFS</td><td>1台で開いて読み、編集して閉じるとサーバのファイルに反映される。</td></tr>
+          <tr><td>Phase 2 · 複数クライアント</td><td>同じ版からの2件目の書き戻しを拒否し、競合した側の編集を保持する。</td></tr>
+          <tr><td>Phase 3 · 共同編集</td><td>確定した本文が各クライアントで一致し、一人が保存して離脱した後も編集を続けられる。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>
