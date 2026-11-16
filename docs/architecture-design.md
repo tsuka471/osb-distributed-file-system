@@ -12,6 +12,8 @@ Java Socketを使い、アプリケーションが別の計算機上のファイ
 
 [ブラウザで開くアーキテクチャ図](architecture.html)
 
+![Phase 1〜2の基本DFS。クライアントがローカルキャッシュで読み書きし、TCPでサーバから取得・書き戻しを行う構成](diagrams/dfs-basic.png)
+
 ~~~mermaid
 flowchart LR
     subgraph C["クライアント JVM （Phase 2で複数台）"]
@@ -161,6 +163,8 @@ Phase 2では、接続受付と処理を分ける。Thread-per-connectionを候�
 | 再起動 | MVPではサーバ起動ごとに異なるIDとファイルごとの番号の組を版として扱う案。旧起動で取得したハンドルは再取得を求める。永続化した版が必要なら保存方式を別途検討する |
 
 ## 8. リアルタイム共同編集への拡張
+
+![Phase 3の共同編集。左下のクライアントAと右上のクライアントBが、右下のサーバに個別のTCP接続でつながる構成](diagrams/dfs-collaboration.png)
 
 ### 8.1 サーバが順序を決める
 
