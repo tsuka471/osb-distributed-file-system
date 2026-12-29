@@ -294,8 +294,14 @@ public class BasicDfsTest {
             assertTrue(h.isDirty(), "still dirty");
             assertEquals("new", text(h.cachedContents()), "edits kept");
         });
-        assertEquals(CloseResult.SAVED, dfs.close(h), "retry after the server is back");
-        assertEquals("new", get("f.txt"), "saved on retry");
+        assertEquals(CloseResult.VERSION_CONFLICT, dfs.close(h), "restart invalidates the old version");
+        assertEquals("old", get("f.txt"), "old handle cannot save after restart");
+        assertTrue(h.isOpen() && h.isDirty(), "edits kept after restart");
+        RemoteFileHandle fresh = dfs.open(site, "f.txt", AccessMode.READ_WRITE);
+        byte[] edits = h.cachedContents();
+        dfs.write(fresh, edits, 0, edits.length);
+        assertEquals(CloseResult.SAVED, dfs.close(fresh), "fresh handle can save after reopening");
+        assertEquals("new", get("f.txt"), "reapplied edits saved");
 
         put("gone.txt", "x");
         RemoteFileHandle g = dfs.open(site, "gone.txt", AccessMode.READ_WRITE);

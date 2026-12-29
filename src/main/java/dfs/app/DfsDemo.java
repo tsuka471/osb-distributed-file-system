@@ -120,6 +120,10 @@ public class DfsDemo {
             return;
         }
         CloseResult r = dfs.close(handle);
+        if (r == CloseResult.VERSION_CONFLICT) {
+            System.out.println("サーバの保存版が変わったため書き戻せません。手元の編集は status で確認できます。");
+            return;
+        }
         System.out.println(r == CloseResult.SAVED
                 ? "サーバに書き戻して閉じました。"
                 : "変更がないので、通信せずに閉じました。");

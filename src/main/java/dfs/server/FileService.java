@@ -35,10 +35,6 @@ public class FileService {
     }
 
     /** OPEN: ファイル全体を返す。存在しなければ FILE_NOT_FOUND（新規作成はしない）。 */
-    public byte[] open(String path) throws IOException {
-        return openSnapshot(path).contents();
-    }
-
     Snapshot openSnapshot(String path) throws IOException {
         Path target = files.resolveExistingFile(path);
         FileState state = fileStates.computeIfAbsent(target, key -> new FileState());
@@ -51,15 +47,11 @@ public class FileService {
      * CLOSE: ファイル全体を置き換える。内容は呼び出し前に完全に受信しておくこと。
      * open 後にサーバ上で削除されていた場合は FILE_NOT_FOUND（勝手に作り直さない）。
      */
-    public void close(String path, byte[] data) throws IOException {
-        close(path, data, null);
-    }
-
     void close(String path, byte[] data, UUID expectedVersion) throws IOException {
         Path target = files.resolveExistingFile(path);
         FileState state = fileStates.computeIfAbsent(target, key -> new FileState());
         synchronized (state) {
-            if (expectedVersion != null && !state.version.equals(expectedVersion)) {
+            if (!state.version.equals(expectedVersion)) {
                 throw new ProtocolException(ResultCode.VERSION_CONFLICT, "file changed since open");
             }
             UUID nextVersion = UUID.randomUUID();
