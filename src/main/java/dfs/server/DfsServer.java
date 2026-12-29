@@ -6,13 +6,19 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 /**
  * DFSサーバ。接続を受け付け、RequestHandler に処理を割り当てる。
  *
- * <p>Phase 1 は受付スレッドで1接続ずつ順番に処理する。
- * Phase 2（#15）で、接続ごとの処理をワーカープールへ割り当てるように変える。</p>
+ * <p>受付スレッドは接続を有限のワーカープールへ渡す。処理枠と待ち行列が
+ * 埋まっている場合は、新しい接続を閉じる。</p>
  *
  * <pre>
  * 起動: java -cp out dfs.server.DfsServer [保存ルート] [ポート]
@@ -32,10 +38,16 @@ public class DfsServer implements AutoCloseable {
     public static final int DEFAULT_PORT = 9000;
     /** 要求の受信が途中で止まったときに諦めるまでの時間。 */
     public static final int READ_TIMEOUT_MILLIS = 30_000;
+    private static final int WORKER_COUNT = 4;
+    private static final int QUEUE_CAPACITY = 16;
 
     private final ServerSocket serverSocket;
     private final RequestHandler handler;
     private final Thread acceptThread;
+    private final Set<Socket> connections = ConcurrentHashMap.newKeySet();
+    private final ThreadPoolExecutor workers = new ThreadPoolExecutor(
+            WORKER_COUNT, WORKER_COUNT, 0, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(QUEUE_CAPACITY));
     private volatile boolean running = true;
 
     /**
@@ -65,8 +77,7 @@ public class DfsServer implements AutoCloseable {
     private void acceptLoop() {
         while (running) {
             try {
-                Socket socket = serverSocket.accept();
-                handler.handle(socket);
+                dispatch(serverSocket.accept());
             } catch (SocketException e) {
                 if (running) {
                     LOG.warning("accept failed: " + e.getMessage());
@@ -81,17 +92,54 @@ public class DfsServer implements AutoCloseable {
         }
     }
 
-    /** 受付を止めてポートを解放する。 */
+    private synchronized void dispatch(Socket socket) {
+        if (!running) {
+            closeConnection(socket);
+            return;
+        }
+        connections.add(socket);
+        try {
+            workers.execute(() -> {
+                try {
+                    handler.handle(socket);
+                } finally {
+                    connections.remove(socket);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            closeConnection(socket);
+            LOG.fine("connection rejected: worker queue is full");
+        }
+    }
+
+    private void closeConnection(Socket socket) {
+        try {
+            socket.close();
+        } catch (IOException ignored) {
+            // 他の接続の停止を続ける。
+        } finally {
+            connections.remove(socket);
+        }
+    }
+
+    /** 受付を止め、処理中と待機中の接続を閉じる。 */
     @Override
     public void close() {
-        running = false;
-        try {
-            serverSocket.close();
-        } catch (IOException ignored) {
-            // 閉じるときの失敗は無視する
+        synchronized (this) {
+            running = false;
+            try {
+                serverSocket.close();
+            } catch (IOException ignored) {
+                // 受付済みの接続の停止は続ける。
+            }
+            connections.forEach(this::closeConnection);
+            // キューを空にする。実行中のファイル保存は割り込まずに完了させる。
+            workers.getQueue().clear();
+            workers.shutdown();
         }
         try {
             acceptThread.join(5_000);
+            workers.awaitTermination(5, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
