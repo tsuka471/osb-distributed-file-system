@@ -1,28 +1,101 @@
-# osb-distributed-file-system
+# OS-B 分散ファイルシステム
 
+大学の授業「オペレーティングシステムB」のグループ課題で開発している、Javaの分散ファイルシステム（DFS）です。クライアントはTCP Socketでサーバーに接続し、別のコンピューターにあるファイルをJavaのAPIやデモ用CLIから読み書きできます。
 
-## 動かし方（Phase 1）
+## ファイル操作
 
-Java 17 以上が必要。ビルドツールは未決定のため、`javac` を呼ぶスクリプトを置いている。
+| API | 動作 |
+| --- | --- |
+| `open` | 接続先・ファイルパス・アクセスモードを指定し、既存ファイル全体をクライアントのメモリに取得する |
+| `read` | キャッシュの現在位置から読み、読み取ったバイト数だけ位置を進める |
+| `write` | キャッシュの現在位置から上書きし、書いたバイト数だけ位置を進める。末尾を超えた分はファイルを伸ばす |
+| `close` | 変更がある場合にサーバーへ書き戻す。変更がなければ手元のキャッシュを解放する |
+
+`read` と `write` はクライアント内で完結します。アクセスモードは読み取り専用・書き込み専用・読み書きの3種類で、1ファイルの上限は16 MiBです。
+
+サーバーは複数の接続を並行処理します。同じ版を開いた2台が編集した場合は、先に保存したクライアントの内容をサーバーに残します。後から保存した側には `VERSION_CONFLICT` を返し、その編集は手元のキャッシュに残します。
+
+## ローカルで試す
+
+JDK 17以上が必要です。リポジトリのルートでビルドし、サーバーを起動します。デモ用のファイルは `out/readme-demo/storage` に作ります。
+
+**macOS・Linux**
 
 ```sh
-./scripts/build.sh                                 # out/main にコンパイル
-./scripts/test.sh                                  # 結合テスト（src/test/java）を実行
+./scripts/build.sh
+mkdir -p out/readme-demo/storage
+printf '%s' 'Hello' > out/readme-demo/storage/memo.txt
+java -cp out/main dfs.server.DfsServer out/readme-demo/storage 9000
 ```
 
-サーバを起動し、別のターミナルでデモを動かす。
+**Windows PowerShell**
 
-```sh
-mkdir -p storage && echo Hello > storage/memo.txt
-java -cp out/main dfs.server.DfsServer storage 9000
+```powershell
+$mainSources = @(Get-ChildItem src/main/java -Recurse -Filter *.java -File |
+    ForEach-Object { $_.FullName })
+javac --release 17 -encoding UTF-8 -d out/main @mainSources
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+New-Item -ItemType Directory -Path out/readme-demo/storage -Force | Out-Null
+Set-Content out/readme-demo/storage/memo.txt -Value Hello -Encoding ascii -NoNewline
+java -cp out/main dfs.server.DfsServer out/readme-demo/storage 9000
 ```
+
+サーバーを起動したまま、別のターミナルでリポジトリのルートからデモを起動します。
 
 ```sh
 java -cp out/main dfs.app.DfsDemo
-> open localhost:9000 memo.txt rw
-> read
-> write , World
-> close
 ```
 
-採用した仕様は [decisions/](decisions/) を参照（API: ADR-002、プロトコル: ADR-003、キャッシュ: ADR-001）。
+デモの入力欄に次のコマンドを1行ずつ入力します。
+
+```text
+open localhost:9000 memo.txt rw
+read
+write , World
+close
+open localhost:9000 memo.txt r
+read
+close
+quit
+```
+
+最初の `read` で `Hello` を読み、ファイルの現在位置が末尾へ進みます。`write` で `, World` を追記し、`close` で保存します。開き直した後の `read` で `Hello, World` が表示されます。サーバーは `Ctrl+C` で停止します。
+
+### 結合テスト
+
+macOS・Linuxでは、ルートで `./scripts/test.sh` を実行します。Windows PowerShellでは、上の手順でビルドした後、次を実行します。
+
+```powershell
+$testSources = @(Get-ChildItem src/test/java -Recurse -Filter *.java -File |
+    ForEach-Object { $_.FullName })
+javac --release 17 -encoding UTF-8 -cp out/main -d out/test @testSources
+if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
+java -cp 'out/main;out/test' dfs.integration.BasicDfsTest
+```
+
+テストは一時ディレクトリと空きポートを使ってサーバーを起動し、TCP越しに基本操作、並行接続、保存の競合を確認します。
+
+## 構成と設計資料
+
+```mermaid
+flowchart LR
+    App["デモCLI"] --> Client["DfsClient"]
+    Client <-->|"read / write"| Cache["クライアント側のメモリキャッシュ"]
+    Client <-->|"TCP Socket · OPEN / CLOSE"| Server["DFSサーバー"]
+    Server <-->|"取得・保存"| Storage["サーバーの保存ディレクトリ"]
+```
+
+| 場所 | 役割 |
+| --- | --- |
+| [`dfs.app`](src/main/java/dfs/app/) | CLIからクライアントAPIを呼び出す |
+| [`dfs.client`](src/main/java/dfs/client/) | 公開API、ファイルハンドル、ローカルキャッシュ、サーバーへの接続 |
+| [`dfs.protocol`](src/main/java/dfs/protocol/) | クライアントとサーバーで共有する要求・応答の形式 |
+| [`dfs.server`](src/main/java/dfs/server/) | 接続受付、要求処理、保存版の比較、ファイルの取得・保存 |
+
+全体の流れは [アーキテクチャ設計](docs/architecture-design.md)、課題で求められる機能は [課題要件](docs/requirements.md) に記載しています。現行実装の詳細は [キャッシュ方式](decisions/ADR-001-cache-storage.md)、[クライアントAPI](decisions/ADR-002-client-api.md)、[通信プロトコル](decisions/ADR-003-protocol.md) を参照してください。
+
+## 開発状況
+
+- **Phase 1 実装済み** — `open/read/write/close`、メモリキャッシュ、TCP通信、デモCLI。
+- **Phase 2 実装済み** — 複数クライアントの並行処理と、保存版を使った書き戻し競合の検出。クライアントとサーバーはどちらもプロトコルv2を使用します。
+- **Phase 3 設計段階** — 同じテキストファイルを開いているクライアント間で、編集をリアルタイムに共有する共同編集機能。
