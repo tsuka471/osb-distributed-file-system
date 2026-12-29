@@ -1,9 +1,9 @@
 package dfs.protocol;
 
 /**
- * サーバ応答の結果コード。docs/protocol.md の候補のうち Phase 1 で使うもの。
+ * サーバ応答の結果コード。
  *
- * <p>通信上の値は {@link #code()} で明示する。Phase 2 では VERSION_CONFLICT などを追加する。</p>
+ * <p>通信上の値は {@link #code()} で明示する。</p>
  */
 public enum ResultCode {
     SUCCESS(0),
@@ -13,7 +13,8 @@ public enum ResultCode {
     INVALID_REQUEST(4),
     FILE_TOO_LARGE(5),
     SERVER_ERROR(6),
-    UNSUPPORTED_VERSION(7);
+    UNSUPPORTED_VERSION(7),
+    VERSION_CONFLICT(8);
 
     private final int code;
 
