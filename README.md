@@ -74,3 +74,28 @@ java -cp 'out/main;out/test' dfs.integration.BasicDfsTest
 ```
 
 テストは一時ディレクトリと空きポートを使ってサーバーを起動し、TCP越しに基本操作、並行接続、保存の競合を確認します。
+
+## 構成と設計資料
+
+```mermaid
+flowchart LR
+    App["デモCLI"] --> Client["DfsClient"]
+    Client <-->|"read / write"| Cache["クライアント側のメモリキャッシュ"]
+    Client <-->|"TCP Socket · OPEN / CLOSE"| Server["DFSサーバー"]
+    Server <-->|"取得・保存"| Storage["サーバーの保存ディレクトリ"]
+```
+
+| 場所 | 役割 |
+| --- | --- |
+| [`dfs.app`](src/main/java/dfs/app/) | CLIからクライアントAPIを呼び出す |
+| [`dfs.client`](src/main/java/dfs/client/) | 公開API、ファイルハンドル、ローカルキャッシュ、サーバーへの接続 |
+| [`dfs.protocol`](src/main/java/dfs/protocol/) | クライアントとサーバーで共有する要求・応答の形式 |
+| [`dfs.server`](src/main/java/dfs/server/) | 接続受付、要求処理、保存版の比較、ファイルの取得・保存 |
+
+全体の流れは [アーキテクチャ設計](docs/architecture-design.md)、課題で求められる機能は [課題要件](docs/requirements.md) に記載しています。現行実装の詳細は [キャッシュ方式](decisions/ADR-001-cache-storage.md)、[クライアントAPI](decisions/ADR-002-client-api.md)、[通信プロトコル](decisions/ADR-003-protocol.md) を参照してください。
+
+## 開発状況
+
+- **Phase 1 実装済み** — `open/read/write/close`、メモリキャッシュ、TCP通信、デモCLI。
+- **Phase 2 実装済み** — 複数クライアントの並行処理と、保存版を使った書き戻し競合の検出。クライアントとサーバーはどちらもプロトコルv2を使用します。
+- **Phase 3 設計段階** — 同じテキストファイルを開いているクライアント間で、編集をリアルタイムに共有する共同編集機能。
