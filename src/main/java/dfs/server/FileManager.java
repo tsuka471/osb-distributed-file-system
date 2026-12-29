@@ -78,39 +78,34 @@ public class FileManager {
         return key.toString();
     }
 
-    /** キーを実際のパスに解決し、シンボリックリンクを含めて保存ルート内に収まることを確認する。 */
-    private Path resolve(String key) throws ProtocolException {
+    /** 保存ルート内にある既存ファイルの実パス。同じファイルを指す別名は同じパスになる。 */
+    Path resolveExistingFile(String requested) throws IOException {
+        String key = toKey(requested);
         Path target = root.resolve(key).normalize();
         if (!target.startsWith(root)) {
             throw new ProtocolException(ResultCode.INVALID_PATH, "outside storage root: " + key);
         }
+        Path realPath;
         try {
             Path parent = target.getParent();
             if (parent != null && Files.exists(parent) && !parent.toRealPath().startsWith(realRoot)) {
                 throw new ProtocolException(ResultCode.INVALID_PATH, "outside storage root: " + key);
             }
-            if (Files.isSymbolicLink(target) && Files.exists(target)
-                    && !target.toRealPath().startsWith(realRoot)) {
-                throw new ProtocolException(ResultCode.INVALID_PATH, "outside storage root: " + key);
-            }
-        } catch (ProtocolException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new ProtocolException(ResultCode.INVALID_PATH, "cannot resolve path: " + key);
+            realPath = target.toRealPath();
+        } catch (NoSuchFileException e) {
+            throw new ProtocolException(ResultCode.FILE_NOT_FOUND, "file not found: " + key);
         }
-        return target;
-    }
-
-    public boolean exists(String key) throws ProtocolException {
-        return Files.isRegularFile(resolve(key));
+        if (!realPath.startsWith(realRoot)) {
+            throw new ProtocolException(ResultCode.INVALID_PATH, "outside storage root: " + key);
+        }
+        if (!Files.isRegularFile(realPath, LinkOption.NOFOLLOW_LINKS)) {
+            throw new ProtocolException(ResultCode.FILE_NOT_FOUND, "file not found: " + key);
+        }
+        return realPath;
     }
 
     /** ファイル全体を読む。存在しなければ FILE_NOT_FOUND、上限超過なら FILE_TOO_LARGE。 */
-    public byte[] read(String key) throws IOException {
-        Path path = resolve(key);
-        if (!Files.isRegularFile(path)) {
-            throw new ProtocolException(ResultCode.FILE_NOT_FOUND, "file not found: " + key);
-        }
+    byte[] read(Path path) throws IOException {
         try {
             long size = Files.size(path);
             if (size > MessageCodec.MAX_FILE_SIZE) {
@@ -118,7 +113,7 @@ public class FileManager {
             }
             return Files.readAllBytes(path);
         } catch (NoSuchFileException e) {
-            throw new ProtocolException(ResultCode.FILE_NOT_FOUND, "file not found: " + key);
+            throw new ProtocolException(ResultCode.FILE_NOT_FOUND, "file not found");
         }
     }
 
@@ -126,13 +121,11 @@ public class FileManager {
      * ファイル全体を置き換える。同じディレクトリに一時ファイルを作って全内容を書き、置換する。
      * 書込の途中で失敗しても既存のファイルは壊れない。
      */
-    public void write(String key, byte[] data) throws IOException {
-        Path target = resolve(key);
-        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(target)) {
-            throw new ProtocolException(ResultCode.INVALID_PATH, "not a regular file: " + key);
+    void write(Path target, byte[] data) throws IOException {
+        if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new ProtocolException(ResultCode.FILE_NOT_FOUND, "file not found");
         }
         Path dir = target.getParent();
-        Files.createDirectories(dir);
         Path temp = Files.createTempFile(dir, TEMP_PREFIX, ".tmp");
         try {
             try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE,
