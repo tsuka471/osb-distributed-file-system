@@ -15,28 +15,62 @@
 
 サーバーは複数の接続を並行処理します。同じ版を開いた2台が編集した場合は、先に保存したクライアントの内容をサーバーに残します。後から保存した側には `VERSION_CONFLICT` を返し、その編集は手元のキャッシュに残します。
 
-## 動かし方（Phase 1）
+## ローカルで試す
 
-Java 17 以上が必要。ビルドツールは未決定のため、`javac` を呼ぶスクリプトを置いている。
+JDK 17以上が必要です。リポジトリのルートでビルドし、サーバーを起動します。デモ用のファイルは `out/readme-demo/storage` に作ります。
 
-```sh
-./scripts/build.sh                                 # out/main にコンパイル
-./scripts/test.sh                                  # 結合テスト（src/test/java）を実行
-```
-
-サーバを起動し、別のターミナルでデモを動かす。
+**macOS・Linux**
 
 ```sh
-mkdir -p storage && echo Hello > storage/memo.txt
-java -cp out/main dfs.server.DfsServer storage 9000
+./scripts/build.sh
+mkdir -p out/readme-demo/storage
+printf '%s' 'Hello' > out/readme-demo/storage/memo.txt
+java -cp out/main dfs.server.DfsServer out/readme-demo/storage 9000
 ```
+
+**Windows PowerShell**
+
+```powershell
+$mainSources = @(Get-ChildItem src/main/java -Recurse -Filter *.java -File |
+    ForEach-Object { $_.FullName })
+javac --release 17 -encoding UTF-8 -d out/main @mainSources
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+New-Item -ItemType Directory -Path out/readme-demo/storage -Force | Out-Null
+Set-Content out/readme-demo/storage/memo.txt -Value Hello -Encoding ascii -NoNewline
+java -cp out/main dfs.server.DfsServer out/readme-demo/storage 9000
+```
+
+サーバーを起動したまま、別のターミナルでリポジトリのルートからデモを起動します。
 
 ```sh
 java -cp out/main dfs.app.DfsDemo
-> open localhost:9000 memo.txt rw
-> read
-> write , World
-> close
 ```
 
-採用した仕様は [decisions/](decisions/) を参照（API: ADR-002、プロトコル: ADR-003、キャッシュ: ADR-001）。
+デモの入力欄に次のコマンドを1行ずつ入力します。
+
+```text
+open localhost:9000 memo.txt rw
+read
+write , World
+close
+open localhost:9000 memo.txt r
+read
+close
+quit
+```
+
+最初の `read` で `Hello` を読み、ファイルの現在位置が末尾へ進みます。`write` で `, World` を追記し、`close` で保存します。開き直した後の `read` で `Hello, World` が表示されます。サーバーは `Ctrl+C` で停止します。
+
+### 結合テスト
+
+macOS・Linuxでは、ルートで `./scripts/test.sh` を実行します。Windows PowerShellでは、上の手順でビルドした後、次を実行します。
+
+```powershell
+$testSources = @(Get-ChildItem src/test/java -Recurse -Filter *.java -File |
+    ForEach-Object { $_.FullName })
+javac --release 17 -encoding UTF-8 -cp out/main -d out/test @testSources
+if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
+java -cp 'out/main;out/test' dfs.integration.BasicDfsTest
+```
+
+テストは一時ディレクトリと空きポートを使ってサーバーを起動し、TCP越しに基本操作、並行接続、保存の競合を確認します。
