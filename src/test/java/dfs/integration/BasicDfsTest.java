@@ -19,6 +19,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
@@ -65,6 +70,9 @@ public class BasicDfsTest {
             run("#14 close: 書き戻しに失敗したらハンドルと編集内容を残す", BasicDfsTest::failedCloseKeepsEdits);
             run("#15 並行接続: 先の要求を受信中でも別クライアントが取得・保存できる",
                     BasicDfsTest::connectionsRunInParallel);
+            run("#16 版の競合: 先に保存した内容を残し、後の編集もクライアントに残す",
+                    BasicDfsTest::staleCloseKeepsBothEdits);
+            run("#16 同時保存: 同じ版から保存できるのは片方だけ", BasicDfsTest::simultaneousCloses);
         } finally {
             server.close();
             deleteRecursively(root);
@@ -330,6 +338,60 @@ public class BasicDfsTest {
         assertEquals(CloseResult.SAVED, dfs.close(a), "first file saved");
         assertEquals("A", get("parallel-a.txt"), "first file on disk");
         assertEquals("B", get("parallel-b.txt"), "second file on disk");
+    }
+
+    static void staleCloseKeepsBothEdits() throws Exception {
+        put("conflict.txt", "0");
+        DfsClient other = new DfsClient();
+        RemoteFileHandle first = dfs.open(site, "conflict.txt", AccessMode.READ_WRITE);
+        RemoteFileHandle second = other.open(site, "/./conflict.txt", AccessMode.READ_WRITE);
+        dfs.write(first, new byte[] {'A'}, 0, 1);
+        other.write(second, new byte[] {'B'}, 0, 1);
+
+        assertEquals(CloseResult.SAVED, dfs.close(first), "first close");
+        assertEquals(CloseResult.VERSION_CONFLICT, other.close(second), "stale close");
+        assertEquals("A", get("conflict.txt"), "first edit stays on disk");
+        assertEquals("B", text(second.cachedContents()), "second edit stays in cache");
+        assertTrue(second.isOpen() && second.isDirty(), "conflicting handle remains open and dirty");
+    }
+
+    static void simultaneousCloses() throws Exception {
+        put("simultaneous.txt", "0");
+        DfsClient other = new DfsClient();
+        RemoteFileHandle a = dfs.open(site, "simultaneous.txt", AccessMode.READ_WRITE);
+        RemoteFileHandle b = other.open(site, "simultaneous.txt", AccessMode.READ_WRITE);
+        dfs.write(a, new byte[] {'A'}, 0, 1);
+        other.write(b, new byte[] {'B'}, 0, 1);
+
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<CloseResult> first = threads.submit(() -> {
+                ready.countDown();
+                start.await();
+                return dfs.close(a);
+            });
+            Future<CloseResult> second = threads.submit(() -> {
+                ready.countDown();
+                start.await();
+                return other.close(b);
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS), "both clients ready to close");
+            start.countDown();
+
+            CloseResult aResult = first.get(5, TimeUnit.SECONDS);
+            CloseResult bResult = second.get(5, TimeUnit.SECONDS);
+            boolean aSaved = aResult == CloseResult.SAVED;
+            assertEquals(aSaved ? CloseResult.VERSION_CONFLICT : CloseResult.SAVED, bResult, "second result");
+            assertEquals(aSaved ? CloseResult.SAVED : CloseResult.VERSION_CONFLICT, aResult, "first result");
+            assertEquals(aSaved ? "A" : "B", get("simultaneous.txt"), "winner's edit stays on disk");
+            RemoteFileHandle rejected = aSaved ? b : a;
+            assertEquals(aSaved ? "B" : "A", text(rejected.cachedContents()), "rejected edit stays in cache");
+            assertTrue(rejected.isOpen() && rejected.isDirty(), "rejected handle remains usable");
+        } finally {
+            threads.shutdownNow();
+        }
     }
 
     // ================================================================ 補助
