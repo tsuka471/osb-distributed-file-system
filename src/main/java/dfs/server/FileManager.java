@@ -98,6 +98,11 @@ public class FileManager {
         if (!realPath.startsWith(realRoot)) {
             throw new ProtocolException(ResultCode.INVALID_PATH, "outside storage root: " + key);
         }
+        for (Path segment : realRoot.relativize(realPath)) {
+            if (segment.toString().startsWith(TEMP_PREFIX)) {
+                throw new ProtocolException(ResultCode.INVALID_PATH, "reserved file name");
+            }
+        }
         if (!Files.isRegularFile(realPath, LinkOption.NOFOLLOW_LINKS)) {
             throw new ProtocolException(ResultCode.FILE_NOT_FOUND, "file not found: " + key);
         }
