@@ -64,9 +64,12 @@ public class RequestHandler {
     Response process(Request request) {
         try {
             return switch (request.type()) {
-                case OPEN -> Response.success(service.open(request.path()));
+                case OPEN -> {
+                    FileService.Snapshot snapshot = service.openSnapshot(request.path());
+                    yield Response.opened(snapshot.contents(), snapshot.version());
+                }
                 case CLOSE -> {
-                    service.close(request.path(), request.data());
+                    service.close(request.path(), request.data(), request.expectedVersion());
                     yield new Response(ResultCode.SUCCESS, "saved", null);
                 }
             };

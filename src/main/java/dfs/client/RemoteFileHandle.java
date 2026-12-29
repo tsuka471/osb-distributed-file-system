@@ -3,6 +3,7 @@ package dfs.client;
 import dfs.protocol.AccessMode;
 
 import java.net.InetSocketAddress;
+import java.util.UUID;
 
 /**
  * open したファイルのハンドル（引換券）。
@@ -11,7 +12,7 @@ import java.net.InetSocketAddress;
  * <p>状態を変えるのは {@link DfsClient} だけ。利用者は読み取り用のメソッドだけ使える。
  * ハンドルごとに独立しているので、同じファイルを2回 open すると別々のキャッシュと位置を持つ。</p>
  *
- * <p>Phase 2（#16）では、取得時の保存版をここに追加する。</p>
+ * <p>取得時の保存版は、変更を書き戻すときにサーバの保存版と比較する。</p>
  */
 public final class RemoteFileHandle {
 
@@ -19,17 +20,20 @@ public final class RemoteFileHandle {
     private final InetSocketAddress address;
     private final String path;
     private final AccessMode mode;
+    final UUID version;
     final FileCache cache;
 
     /** ファイル上の現在位置（バイト）。read と write で共有する。 */
     long position;
     boolean open = true;
 
-    RemoteFileHandle(String siteName, InetSocketAddress address, String path, AccessMode mode, FileCache cache) {
+    RemoteFileHandle(String siteName, InetSocketAddress address, String path, AccessMode mode,
+                     UUID version, FileCache cache) {
         this.siteName = siteName;
         this.address = address;
         this.path = path;
         this.mode = mode;
+        this.version = version;
         this.cache = cache;
     }
 

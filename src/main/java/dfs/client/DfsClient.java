@@ -4,6 +4,7 @@ import dfs.protocol.AccessMode;
 import dfs.protocol.MessageCodec;
 import dfs.protocol.Request;
 import dfs.protocol.Response;
+import dfs.protocol.ResultCode;
 
 import java.net.InetSocketAddress;
 
@@ -68,7 +69,10 @@ public class DfsClient {
         if (!response.isSuccess()) {
             throw DfsException.fromServer(response.code(), response.message());
         }
-        return new RemoteFileHandle(siteName, address, path, mode, new FileCache(response.data()));
+        if (response.version() == null) {
+            throw new DfsException(DfsException.Kind.PROTOCOL_ERROR, "OPEN response is missing the file version");
+        }
+        return new RemoteFileHandle(siteName, address, path, mode, response.version(), new FileCache(response.data()));
     }
 
     // ================================================================ read (#12)
@@ -138,6 +142,7 @@ public class DfsClient {
      * <ul>
      *   <li>変更なし: 通信せずに閉じる → {@link CloseResult#UNCHANGED}</li>
      *   <li>変更あり: 書き戻しに成功したら閉じる → {@link CloseResult#SAVED}</li>
+     *   <li>版の競合: 編集を保持して開いたままにする → {@link CloseResult#VERSION_CONFLICT}</li>
      * </ul>
      *
      * 書き戻しに失敗したら {@link DfsException} を送出し、ハンドルとキャッシュはそのまま残す
@@ -154,8 +159,11 @@ public class DfsClient {
                 release(handle);
                 return CloseResult.UNCHANGED;
             }
-            Request request = Request.close(handle.path(), handle.cache.contents());
+            Request request = Request.close(handle.path(), handle.version, handle.cache.contents());
             Response response = socketClient.send(handle.address(), request, true);
+            if (response.code() == ResultCode.VERSION_CONFLICT) {
+                return CloseResult.VERSION_CONFLICT;
+            }
             if (!response.isSuccess()) {
                 throw DfsException.fromServer(response.code(), response.message());
             }
