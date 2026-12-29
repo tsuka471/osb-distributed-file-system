@@ -4,11 +4,14 @@ import dfs.client.CloseResult;
 import dfs.client.DfsClient;
 import dfs.client.DfsException;
 import dfs.client.RemoteFileHandle;
+import dfs.client.SocketClient;
 import dfs.protocol.AccessMode;
+import dfs.protocol.MessageCodec;
 import dfs.protocol.ResultCode;
 import dfs.server.DfsServer;
 
 import java.io.IOException;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -60,6 +63,8 @@ public class BasicDfsTest {
             run("#14 close: 変更がなければ通信しない（サーバ停止中でも閉じられる）", BasicDfsTest::closeUnchangedDoesNotConnect);
             run("#14 close: 閉じたハンドルは使えない（二重 close を含む）", BasicDfsTest::closedHandleIsInvalid);
             run("#14 close: 書き戻しに失敗したらハンドルと編集内容を残す", BasicDfsTest::failedCloseKeepsEdits);
+            run("#15 並行接続: 先の要求を受信中でも別クライアントが取得・保存できる",
+                    BasicDfsTest::connectionsRunInParallel);
         } finally {
             server.close();
             deleteRecursively(root);
@@ -299,6 +304,26 @@ public class BasicDfsTest {
         DfsException e = expectError(() -> dfs.close(g));
         assertEquals(ResultCode.FILE_NOT_FOUND, e.resultCode(), "file deleted on the server");
         assertTrue(g.isOpen() && g.isDirty(), "edits kept after server error");
+    }
+
+    static void connectionsRunInParallel() throws Exception {
+        put("parallel-a.txt", "a");
+        put("parallel-b.txt", "b");
+        DfsClient otherClient = new DfsClient(new SocketClient(2_000, 2_000));
+        try (Socket pendingRequest = new Socket("localhost", server.getPort())) {
+            // 先に接続し、要求の残りを送らずに待つ。別の接続の処理が完了することを確認する。
+            pendingRequest.getOutputStream().write(MessageCodec.PROTOCOL_VERSION);
+            RemoteFileHandle b = otherClient.open(site, "parallel-b.txt", AccessMode.READ_WRITE);
+            assertEquals("b", text(b.cachedContents()), "second client read");
+            otherClient.write(b, new byte[] {'B'}, 0, 1);
+            assertEquals(CloseResult.SAVED, otherClient.close(b), "second client saved");
+        }
+        RemoteFileHandle a = dfs.open(site, "parallel-a.txt", AccessMode.READ_WRITE);
+        assertEquals("a", text(a.cachedContents()), "first file read");
+        dfs.write(a, new byte[] {'A'}, 0, 1);
+        assertEquals(CloseResult.SAVED, dfs.close(a), "first file saved");
+        assertEquals("A", get("parallel-a.txt"), "first file on disk");
+        assertEquals("B", get("parallel-b.txt"), "second file on disk");
     }
 
     // ================================================================ 補助
