@@ -31,12 +31,13 @@ CloseResult close(RemoteFileHandle handle) throws DfsException;
 | エラー | `DfsException`。`kind()` で種類（モード違反、無効なハンドル、接続失敗、結果不明など）、サーバ由来なら `resultCode()` |
 | モード違反 | `ACCESS_MODE_VIOLATION` 例外。EOF（-1）とは区別できる |
 | 閉じたハンドル | どの操作も `INVALID_HANDLE` 例外（二重 close を含む） |
-| close の失敗 | 例外を送出し、ハンドルとキャッシュを残す。もう一度 `close` で再試行できる |
+| close の失敗 | 例外を送出し、ハンドルとキャッシュを残す。再試行時も取得時の保存版を使う |
 | 送信後の応答断 | `OUTCOME_UNKNOWN`。保存済みの可能性があるため自動再送しない |
 | スレッド | 1つのハンドルへの操作はハンドル単位で直列化する |
 | 同じファイルの複数 open | 許可。ハンドルごとに別のキャッシュと位置を持つ |
 
-## Phase 2 で変えること
+## Phase 2 の書き戻し（#16）
 
-- `RemoteFileHandle` に取得時の保存版を追加する（#16）。
-- `CloseResult` に版の競合（`VERSION_CONFLICT`）を追加する。競合時もハンドルと編集内容を残す。
+- `RemoteFileHandle` は取得時の保存版を持つ。変更のある `close` はその版をサーバへ送る。
+- 取得後に別の書き戻しが成功している場合や、サーバが再起動した場合は `close` が `VERSION_CONFLICT` を返す。ハンドルは開いたままで、`cachedContents()` から手元の内容を取り出せる。
+- 保存をやり直すには、別のハンドルでファイルを開き直し、最新版に対して編集を確認して適用する。古いハンドルには取得時の版が残る。
