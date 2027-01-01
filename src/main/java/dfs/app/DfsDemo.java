@@ -10,6 +10,9 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 
 /**
  * DFS API を対話的に試すデモ。サーバを起動してから実行する。
@@ -39,6 +42,9 @@ public class DfsDemo {
             System.out.print(handle == null ? "> " : "[" + handle.path() + " @" + handle.position() + "] > ");
             String line = in.readLine();
             if (line == null) {
+                if (handle != null && handle.isDirty()) {
+                    System.err.println("入力が終了しました。手元の編集は保存されていません。");
+                }
                 break;
             }
             line = line.strip();
@@ -53,10 +59,15 @@ public class DfsDemo {
                     case "read" -> read(rest);
                     case "write" -> write(rest);
                     case "close" -> close();
+                    case "stash" -> stash(rest);
                     case "status" -> status();
                     case "help" -> help();
                     case "quit", "exit" -> {
-                        return;
+                        if (handle != null && handle.isDirty()) {
+                            System.out.println("未保存の編集があります。先に close または stash を実行してください。");
+                        } else {
+                            return;
+                        }
                     }
                     default -> System.out.println("不明なコマンドです。'help' を見てください。");
                 }
@@ -70,7 +81,7 @@ public class DfsDemo {
 
     private void open(String args) throws DfsException {
         if (handle != null) {
-            System.out.println("先に close してください。");
+            System.out.println("先に close してください。編集を手元に退避する場合は stash <保存先> を使えます。");
             return;
         }
         String[] a = args.split("\\s+");
@@ -121,7 +132,7 @@ public class DfsDemo {
         }
         CloseResult r = dfs.close(handle);
         if (r == CloseResult.VERSION_CONFLICT) {
-            System.out.println("サーバの保存版が変わったため書き戻せません。手元の編集は status で確認できます。");
+            System.out.println("サーバの保存版が変わったため書き戻せません。stash <保存先> で編集を退避してから、open し直せます。");
             return;
         }
         System.out.println(r == CloseResult.SAVED
@@ -130,13 +141,34 @@ public class DfsDemo {
         handle = null;
     }
 
-    private void status() {
+    private void stash(String destination) throws DfsException {
+        if (!requireHandle()) {
+            return;
+        }
+        if (destination.isBlank()) {
+            System.out.println("使い方: stash <ローカルの保存先>");
+            return;
+        }
+        try {
+            dfs.stash(handle, Path.of(destination));
+            handle = null;
+            System.out.println("手元の編集を " + destination + " に退避しました。open で最新版を取得できます。");
+        } catch (FileAlreadyExistsException e) {
+            System.out.println("保存先が既にあります。別のファイル名を指定してください。編集はキャッシュに残っています。");
+        } catch (IOException | InvalidPathException e) {
+            System.out.println("退避できませんでした。編集はキャッシュに残っています: " + e.getMessage());
+        }
+    }
+
+    private void status() throws DfsException {
         if (!requireHandle()) {
             return;
         }
         System.out.println(handle + " size=" + handle.size() + " position=" + handle.position()
                 + " dirty=" + handle.isDirty());
-        System.out.println("キャッシュの内容: \"" + new String(handle.cachedContents(), StandardCharsets.UTF_8) + "\"");
+        if (handle.mode().canRead()) {
+            System.out.println("キャッシュの内容: \"" + new String(handle.cachedContents(), StandardCharsets.UTF_8) + "\"");
+        }
     }
 
     private boolean requireHandle() {
@@ -152,8 +184,9 @@ public class DfsDemo {
                 open <サイト> <パス> <r|w|rw>  ファイルを開いてキャッシュする（例: open localhost:9000 memo.txt rw）
                 read [バイト数]               現在位置から読む（省略するとファイル全体の長さ分）
                 write <文字列>                現在位置から書く（キャッシュだけ）
-                status                        ハンドルの状態とキャッシュの内容を表示する
+                status                        ハンドルの状態を表示する（読み取り可能ならキャッシュの内容も表示）
                 close                         閉じる（変更があればサーバへ書き戻す）
+                stash <ローカルの保存先>       未保存の編集を新規ファイルへ退避して閉じる
                 quit                          終了する""");
     }
 }

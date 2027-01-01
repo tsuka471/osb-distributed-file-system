@@ -72,9 +72,18 @@ public final class RemoteFileHandle {
     }
 
     /**
-     * キャッシュの内容のコピー。close が通信失敗で終わったときに、編集内容を取り出すために使える。
+     * 読み取り可能なハンドルのキャッシュのコピーを返す。現在位置は変えない。
+     *
+     * @throws DfsException ハンドルが閉じているか、書き込み専用の場合
      */
-    public synchronized byte[] cachedContents() {
+    public synchronized byte[] cachedContents() throws DfsException {
+        if (!open) {
+            throw new DfsException(DfsException.Kind.INVALID_HANDLE, "handle is already closed: " + path);
+        }
+        if (!mode.canRead()) {
+            throw new DfsException(DfsException.Kind.ACCESS_MODE_VIOLATION,
+                    "cannot read: " + path + " was opened " + mode);
+        }
         return cache.contents();
     }
 

@@ -29,7 +29,7 @@ CloseResult close(RemoteFileHandle handle) throws DfsException;
 | `write` | 現在位置から**上書き**。末尾を超えたらファイルを伸ばす。戻り値は書いたバイト数 |
 | `close` | 変更なし → 通信せず `UNCHANGED`。変更あり → ファイル全体を送り、成功で `SAVED` |
 | エラー | `DfsException`。`kind()` で種類（モード違反、無効なハンドル、接続失敗、結果不明など）、サーバ由来なら `resultCode()` |
-| モード違反 | `ACCESS_MODE_VIOLATION` 例外。EOF（-1）とは区別できる |
+| モード違反 | `ACCESS_MODE_VIOLATION` 例外。書き込み専用ハンドルの `read` と `cachedContents()` にも適用する |
 | 閉じたハンドル | どの操作も `INVALID_HANDLE` 例外（二重 close を含む） |
 | close の失敗 | 例外を送出し、ハンドルとキャッシュを残す。再試行時も取得時の保存版を使う |
 | 送信後の応答断 | `OUTCOME_UNKNOWN`。保存済みの可能性があるため自動再送しない |
@@ -39,5 +39,6 @@ CloseResult close(RemoteFileHandle handle) throws DfsException;
 ## Phase 2 の書き戻し（#16）
 
 - `RemoteFileHandle` は取得時の保存版を持つ。変更のある `close` はその版をサーバへ送る。
-- 取得後に別の書き戻しが成功している場合や、サーバが再起動した場合は `close` が `VERSION_CONFLICT` を返す。ハンドルは開いたままで、`cachedContents()` から手元の内容を取り出せる。
-- 保存をやり直すには、別のハンドルでファイルを開き直し、最新版に対して編集を確認して適用する。古いハンドルには取得時の版が残る。
+- 取得後に別の書き戻しが成功している場合や、サーバが再起動した場合は `close` が `VERSION_CONFLICT` を返す。ハンドルは開いたままで、読み取り可能なモードでは `cachedContents()` から手元の内容を取り出せる。
+- `DfsClient.stash(handle, destination)` は未保存の編集をクライアント上の新規ファイルへ退避し、成功時にハンドルを閉じる。読み書きモードはキャッシュ全体、書き込み専用はオフセット0から順に書いたバイトだけを退避する。退避に失敗した場合はハンドルと編集内容を保持する。
+- 保存をやり直すには、ファイルを開き直して最新版を取得し、退避した内容から必要な編集を適用する。CLIでは `stash <ローカルの保存先>` に続けて `open` を実行する。
