@@ -130,13 +130,15 @@ public class DfsDemo {
         handle = null;
     }
 
-    private void status() {
+    private void status() throws DfsException {
         if (!requireHandle()) {
             return;
         }
         System.out.println(handle + " size=" + handle.size() + " position=" + handle.position()
                 + " dirty=" + handle.isDirty());
-        System.out.println("キャッシュの内容: \"" + new String(handle.cachedContents(), StandardCharsets.UTF_8) + "\"");
+        if (handle.mode().canRead()) {
+            System.out.println("キャッシュの内容: \"" + new String(handle.cachedContents(), StandardCharsets.UTF_8) + "\"");
+        }
     }
 
     private boolean requireHandle() {
@@ -152,7 +154,7 @@ public class DfsDemo {
                 open <サイト> <パス> <r|w|rw>  ファイルを開いてキャッシュする（例: open localhost:9000 memo.txt rw）
                 read [バイト数]               現在位置から読む（省略するとファイル全体の長さ分）
                 write <文字列>                現在位置から書く（キャッシュだけ）
-                status                        ハンドルの状態とキャッシュの内容を表示する
+                status                        ハンドルの状態を表示する（読み取り可能ならキャッシュの内容も表示）
                 close                         閉じる（変更があればサーバへ書き戻す）
                 quit                          終了する""");
     }

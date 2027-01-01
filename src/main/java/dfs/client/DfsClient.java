@@ -146,7 +146,7 @@ public class DfsClient {
      * </ul>
      *
      * 書き戻しに失敗したら {@link DfsException} を送出し、ハンドルとキャッシュはそのまま残す
-     * （編集内容を失わない。{@link RemoteFileHandle#cachedContents()} で取り出せる）。
+     * （読み取り可能なハンドルでは {@link RemoteFileHandle#cachedContents()} で確認できる）。
      * 送信後に応答が途切れたら OUTCOME_UNKNOWN（自動では再送しない）。
      *
      * @throws DfsException close 済みのハンドル（INVALID_HANDLE）、通信失敗、サーバのエラーなど

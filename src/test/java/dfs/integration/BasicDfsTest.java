@@ -116,8 +116,12 @@ public class BasicDfsTest {
     static void writeOnlyStillCaches() throws Exception {
         put("w.txt", "abc");
         RemoteFileHandle h = dfs.open(site, "w.txt", AccessMode.WRITE_ONLY);
-        assertEquals("abc", text(h.cachedContents()), "write-only handle has the contents cached");
-        dfs.close(h);
+        assertEquals(3L, h.size(), "write-only handle has the file size");
+        assertEquals(DfsException.Kind.ACCESS_MODE_VIOLATION, expectError(h::cachedContents).kind(),
+                "write-only handle cannot return the cached bytes");
+        dfs.write(h, new byte[] {'X'}, 0, 1);
+        assertEquals(CloseResult.SAVED, dfs.close(h), "write only close");
+        assertEquals("Xbc", get("w.txt"), "write-back preserves unedited cached bytes");
     }
 
     static void openUnreachableSiteFails() {
@@ -222,10 +226,11 @@ public class BasicDfsTest {
         put("ow.txt", "Hello");
         RemoteFileHandle h = dfs.open(site, "ow.txt", AccessMode.WRITE_ONLY);
         dfs.write(h, "J".getBytes(StandardCharsets.UTF_8), 0, 1);
-        assertEquals("Jello", text(h.cachedContents()), "overwrite at position 0");
+        assertEquals(1L, h.position(), "position after first write");
         dfs.write(h, "ELLO!!".getBytes(StandardCharsets.UTF_8), 0, 6);
-        assertEquals("JELLO!!", text(h.cachedContents()), "overwrite and extend");
         assertEquals(7L, h.position(), "position");
+        assertEquals(7L, h.size(), "cache grew to fit both writes");
+        assertEquals("Hello", get("ow.txt"), "write does not change the server before close");
         assertEquals(0, dfs.write(h, new byte[0], 0, 0), "length 0");
         dfs.close(h);
         assertEquals("JELLO!!", get("ow.txt"), "saved");
@@ -289,6 +294,7 @@ public class BasicDfsTest {
                 expectError(() -> dfs.read(h, new byte[1], 0, 1)).kind(), "read after close");
         assertEquals(DfsException.Kind.INVALID_HANDLE,
                 expectError(() -> dfs.write(h, new byte[1], 0, 1)).kind(), "write after close");
+        assertEquals(DfsException.Kind.INVALID_HANDLE, expectError(h::cachedContents).kind(), "cache after close");
     }
 
     static void failedCloseKeepsEdits() throws Exception {
