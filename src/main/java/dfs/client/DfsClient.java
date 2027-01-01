@@ -6,7 +6,12 @@ import dfs.protocol.Request;
 import dfs.protocol.Response;
 import dfs.protocol.ResultCode;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 /**
  * 分散ファイルシステムのクライアントAPI。
@@ -169,6 +174,42 @@ public class DfsClient {
             }
             release(handle);
             return CloseResult.SAVED;
+        }
+    }
+
+    /**
+     * 未保存の編集をクライアント上の新規ファイルへ退避し、ハンドルを閉じる。
+     * 読み書きモードではキャッシュ全体、書き込み専用では呼び出し側が書いたバイトだけを保存する。
+     * 保存先を作れない、または書き込みに失敗した場合は編集とハンドルを保持する。
+     */
+    public void stash(RemoteFileHandle handle, Path destination) throws DfsException, IOException {
+        checkHandle(handle);
+        synchronized (handle) {
+            checkOpen(handle);
+            if (!handle.cache.isDirty()) {
+                throw new DfsException(DfsException.Kind.INVALID_ARGUMENT, "no unsaved edits to stash");
+            }
+            byte[] edits;
+            if (handle.mode().canRead()) {
+                edits = handle.cache.contents();
+            } else {
+                // 書き込み専用では read や seek で位置を移動できない。先頭から現在位置までが利用者の書いた範囲。
+                edits = new byte[(int) handle.position];
+                handle.cache.read(0, edits, 0, edits.length);
+            }
+            OutputStream output = Files.newOutputStream(destination, StandardOpenOption.CREATE_NEW,
+                    StandardOpenOption.WRITE);
+            try (output) {
+                output.write(edits);
+            } catch (IOException e) {
+                try {
+                    Files.deleteIfExists(destination);
+                } catch (IOException cleanupError) {
+                    e.addSuppressed(cleanupError);
+                }
+                throw e;
+            }
+            release(handle);
         }
     }
 

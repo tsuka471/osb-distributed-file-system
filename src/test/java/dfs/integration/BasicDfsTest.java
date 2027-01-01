@@ -13,6 +13,7 @@ import dfs.server.DfsServer;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -73,6 +74,8 @@ public class BasicDfsTest {
             run("#16 版の競合: 先に保存した内容を残し、後の編集もクライアントに残す",
                     BasicDfsTest::staleCloseKeepsBothEdits);
             run("#16 同時保存: 同じ版から保存できるのは片方だけ", BasicDfsTest::simultaneousCloses);
+            run("退避: 競合した編集を保存して最新版を開ける", BasicDfsTest::stashAfterConflict);
+            run("退避: 書き込み専用では自分が書いた内容だけを保存する", BasicDfsTest::stashWriteOnlyEdits);
         } finally {
             server.close();
             deleteRecursively(root);
@@ -397,6 +400,58 @@ public class BasicDfsTest {
             assertTrue(rejected.isOpen() && rejected.isDirty(), "rejected handle remains usable");
         } finally {
             threads.shutdownNow();
+        }
+    }
+
+    static void stashAfterConflict() throws Exception {
+        put("stash.txt", "old text");
+        DfsClient other = new DfsClient();
+        RemoteFileHandle edited = dfs.open(site, "stash.txt", AccessMode.READ_WRITE);
+        RemoteFileHandle newer = other.open(site, "stash.txt", AccessMode.READ_WRITE);
+        dfs.write(edited, new byte[] {'M'}, 0, 1);
+        other.write(newer, new byte[] {'N'}, 0, 1);
+        assertEquals(CloseResult.SAVED, other.close(newer), "newer edit saved");
+        assertEquals(CloseResult.VERSION_CONFLICT, dfs.close(edited), "stale close");
+
+        Path recoveryDir = Files.createTempDirectory("dfs-recovery-");
+        try {
+            Path taken = Files.writeString(recoveryDir.resolve("taken.txt"), "keep", StandardCharsets.UTF_8);
+            try {
+                dfs.stash(edited, taken);
+                throw new AssertionError("existing backup must not be overwritten");
+            } catch (FileAlreadyExistsException expected) {
+                assertEquals("keep", Files.readString(taken), "existing backup retained");
+                assertTrue(edited.isOpen() && edited.isDirty(), "failed stash keeps edits");
+            }
+            Path backup = recoveryDir.resolve("my edits.txt");
+            dfs.stash(edited, backup);
+            assertEquals("Mld text", Files.readString(backup), "local snapshot");
+            assertTrue(!edited.isOpen(), "stashed handle closed");
+            RemoteFileHandle fresh = dfs.open(site, "stash.txt", AccessMode.READ_ONLY);
+            assertEquals("Nld text", text(fresh.cachedContents()), "reopen shows the server's latest version");
+            dfs.close(fresh);
+        } finally {
+            deleteRecursively(recoveryDir);
+        }
+    }
+
+    static void stashWriteOnlyEdits() throws Exception {
+        put("stash-write-only.txt", "original bytes");
+        RemoteFileHandle edited = dfs.open(site, "stash-write-only.txt", AccessMode.WRITE_ONLY);
+        byte[] first = new byte[] {0, (byte) 0xff};
+        dfs.write(edited, first, 0, first.length);
+        dfs.write(edited, new byte[] {'X'}, 0, 1);
+
+        Path recoveryDir = Files.createTempDirectory("dfs-recovery-");
+        try {
+            Path backup = recoveryDir.resolve("edited.bin");
+            dfs.stash(edited, backup);
+            assertTrue(Arrays.equals(new byte[] {0, (byte) 0xff, 'X'}, Files.readAllBytes(backup)),
+                    "only newly written bytes are available");
+            assertEquals("original bytes", get("stash-write-only.txt"), "stash does not write to the server");
+            assertTrue(!edited.isOpen(), "stashed write-only handle closed");
+        } finally {
+            deleteRecursively(recoveryDir);
         }
     }
 
